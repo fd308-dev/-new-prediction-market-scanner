@@ -1,0 +1,197 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Soccer Arbitrage Monitor</title>
+<script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+<script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+<script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+<style>
+  :root {
+    --bg: #fafaf7;
+    --surface: #ffffff;
+    --border: rgba(0,0,0,0.08);
+    --text: #1a1a1a;
+    --text-muted: #6b6b66;
+    --success-bg: #E1F5EE;
+    --success-text: #085041;
+    --danger-bg: #FCEBEB;
+    --danger-text: #791F1F;
+    --amber-bg: #FAEEDA;
+    --amber-text: #633806;
+  }
+  html, body { margin: 0; padding: 0; background: var(--bg); color: var(--text); font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif; }
+  .container { max-width: 1100px; margin: 0 auto; padding: 32px 24px; }
+  h1 { font-size: 22px; font-weight: 500; margin: 0 0 4px; }
+  .subtitle { font-size: 13px; color: var(--text-muted); margin: 0; }
+  .header { display: flex; align-items: baseline; justify-content: space-between; margin-bottom: 24px; }
+  .pill { font-size: 12px; padding: 4px 10px; border-radius: 999px; background: var(--success-bg); color: var(--success-text); }
+  .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-bottom: 20px; }
+  .stat { background: var(--surface); border: 0.5px solid var(--border); border-radius: 10px; padding: 14px 16px; }
+  .stat-label { font-size: 13px; color: var(--text-muted); margin: 0; }
+  .stat-value { font-size: 24px; font-weight: 500; margin: 4px 0 0; }
+  .table { background: var(--surface); border: 0.5px solid var(--border); border-radius: 12px; overflow: hidden; }
+  .row { display: grid; grid-template-columns: 2.4fr 1.1fr 0.9fr 1fr 0.8fr; gap: 12px; padding: 14px 18px; align-items: center; font-size: 14px; border-bottom: 0.5px solid var(--border); }
+  .row:last-child { border-bottom: none; }
+  .row.head { background: #f5f4ef; font-size: 12px; color: var(--text-muted); font-weight: 500; }
+  .match-q { margin: 0; font-weight: 500; }
+  .match-meta { margin: 2px 0 0; font-size: 12px; color: var(--text-muted); }
+  .pos { color: var(--success-text); font-weight: 500; }
+  .neg { color: var(--danger-text); }
+  .conf { font-size: 12px; padding: 3px 8px; border-radius: 999px; background: var(--success-bg); color: var(--success-text); }
+  .conf.low { background: var(--amber-bg); color: var(--amber-text); }
+  .empty { padding: 40px 18px; text-align: center; color: var(--text-muted); font-size: 14px; }
+  .footer { margin-top: 12px; font-size: 12px; color: var(--text-muted); }
+  .expand { background: #fafaf7; padding: 16px 18px; font-size: 13px; color: var(--text-muted); border-bottom: 0.5px solid var(--border); }
+  .expand p { margin: 4px 0; }
+  .expand strong { color: var(--text); font-weight: 500; }
+  .clickable { cursor: pointer; }
+  .clickable:hover { background: #fafaf7; }
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script type="text/babel">
+const { useState, useEffect } = React;
+
+const API_BASE = "http://localhost:8000";
+
+function fmtPct(x) {
+  if (x === null || x === undefined) return "—";
+  const sign = x >= 0 ? "+" : "";
+  return sign + (x * 100).toFixed(1) + "%";
+}
+
+function fmtKickoff(iso) {
+  if (!iso) return "kickoff TBD";
+  const d = new Date(iso);
+  return d.toLocaleString(undefined, { weekday: "short", hour: "2-digit", minute: "2-digit", month: "short", day: "numeric" });
+}
+
+function App() {
+  const [opps, setOpps] = useState([]);
+  const [error, setError] = useState(null);
+  const [updatedAt, setUpdatedAt] = useState(null);
+  const [expanded, setExpanded] = useState(null);
+
+  async function load() {
+    try {
+      const res = await fetch(`${API_BASE}/opportunities?min_edge=-1&limit=50`);
+      if (!res.ok) throw new Error("HTTP " + res.status);
+      const data = await res.json();
+      setOpps(data);
+      setUpdatedAt(new Date());
+      setError(null);
+    } catch (e) {
+      setError(e.message);
+    }
+  }
+
+  useEffect(() => {
+    load();
+    const t = setInterval(load, 5000);
+    return () => clearInterval(t);
+  }, []);
+
+  const profitable = opps.filter(o => o.net_edge > 0);
+  const bestEdge = profitable.length ? Math.max(...profitable.map(o => o.net_edge)) : 0;
+
+  return (
+    <div className="container">
+      <div className="header">
+        <div>
+          <h1>Soccer arbitrage monitor</h1>
+          <p className="subtitle">
+            Polymarket × Kalshi · {opps.length} matched markets ·{" "}
+            {updatedAt ? `updated ${Math.round((Date.now() - updatedAt) / 1000)}s ago` : "loading…"}
+          </p>
+        </div>
+        <span className="pill">● live</span>
+      </div>
+
+      <div className="stats">
+        <div className="stat">
+          <p className="stat-label">Opportunities</p>
+          <p className="stat-value">{profitable.length}</p>
+        </div>
+        <div className="stat">
+          <p className="stat-label">Best net edge</p>
+          <p className="stat-value" style={{ color: bestEdge > 0 ? "var(--success-text)" : "var(--text)" }}>
+            {fmtPct(bestEdge)}
+          </p>
+        </div>
+        <div className="stat">
+          <p className="stat-label">Matched markets</p>
+          <p className="stat-value">{opps.length}</p>
+        </div>
+      </div>
+
+      {error && (
+        <div className="table" style={{ padding: 16, marginBottom: 16, color: "var(--danger-text)", fontSize: 13 }}>
+          Failed to reach API at {API_BASE}: {error}
+        </div>
+      )}
+
+      <div className="table">
+        <div className="row head">
+          <div>Match</div>
+          <div>Direction</div>
+          <div>Gross</div>
+          <div>Net (after fees)</div>
+          <div>Confidence</div>
+        </div>
+        {opps.length === 0 && !error && (
+          <div className="empty">No matched markets yet. Waiting for ingestion + matcher to populate…</div>
+        )}
+        {opps.map(o => {
+          const isProfitable = o.net_edge > 0;
+          const isOpen = expanded === o.id;
+          return (
+            <React.Fragment key={o.id}>
+              <div
+                className="row clickable"
+                style={{ opacity: isProfitable ? 1 : 0.65 }}
+                onClick={() => setExpanded(isOpen ? null : o.id)}
+              >
+                <div>
+                  <p className="match-q">{o.polymarket?.question || "—"}</p>
+                  <p className="match-meta">
+                    {o.kalshi?.league || "soccer"} · {fmtKickoff(o.polymarket?.kickoff_time)}
+                  </p>
+                </div>
+                <div style={{ fontSize: 12 }}>
+                  {o.direction.replace("poly_", "Poly ").replace("_kalshi_", " · Kalshi ").toUpperCase()}
+                </div>
+                <div className={isProfitable ? "pos" : ""}>{fmtPct(o.gross_edge)}</div>
+                <div className={isProfitable ? "pos" : "neg"}>{fmtPct(o.net_edge)}</div>
+                <div>
+                  <span className={"conf" + (o.confidence < 0.9 ? " low" : "")}>
+                    {o.confidence.toFixed(2)}
+                  </span>
+                </div>
+              </div>
+              {isOpen && (
+                <div className="expand">
+                  <p><strong>Polymarket:</strong> {o.polymarket?.question} (ask {o.poly_price})</p>
+                  <p><strong>Kalshi:</strong> {o.kalshi?.question} (ask {o.kalshi_price})</p>
+                  <p><strong>Max size at these prices:</strong> {o.max_size} contracts</p>
+                  <p><strong>Match reasoning:</strong> {o.reasoning || "—"}</p>
+                </div>
+              )}
+            </React.Fragment>
+          );
+        })}
+      </div>
+
+      <p className="footer">
+        Rows dimmed = no profitable arbitrage at current prices. Click any row to see order book prices and the LLM's matching reasoning.
+      </p>
+    </div>
+  );
+}
+
+ReactDOM.createRoot(document.getElementById("root")).render(<App />);
+</script>
+</body>
+</html>
